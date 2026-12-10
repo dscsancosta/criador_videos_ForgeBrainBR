@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -12,6 +13,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from . import USER_AGENT
+from .config import RECENT_MEDIA_FILE
 from .security import redact
 
 PIXABAY_VIDEO_URL = "https://pixabay.com/api/videos/"
@@ -95,7 +97,37 @@ class StockMediaClient:
         self.timeout = timeout
         self.session = build_session()
         self.used_ids: set[str] = set()
+        self.recent_ids: list[str] = self._load_recent()
         self.credits: list[str] = []
+
+    @staticmethod
+    def _load_recent(limit: int = 40) -> list[str]:
+        try:
+            if RECENT_MEDIA_FILE.exists():
+                data = json.loads(RECENT_MEDIA_FILE.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return [str(x) for x in data[-limit:]]
+        except (OSError, ValueError):
+            pass
+        return []
+
+    def _mark_used(self, key_id: str, limit: int = 40) -> None:
+        self.used_ids.add(key_id)
+        self.recent_ids = [x for x in self.recent_ids if x != key_id]
+        self.recent_ids.append(key_id)
+        self.recent_ids = self.recent_ids[-limit:]
+        try:
+            RECENT_MEDIA_FILE.parent.mkdir(parents=True, exist_ok=True)
+            RECENT_MEDIA_FILE.write_text(json.dumps(self.recent_ids), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _sort_fresh(self, items: list[Any], key_fn: Callable[[Any], str]) -> list[Any]:
+        """Coloca itens inéditos (fora de recent_ids) antes dos usados recentemente."""
+        recent_set = set(self.recent_ids)
+        fresh = [it for it in items if key_fn(it) not in recent_set]
+        stale = [it for it in items if key_fn(it) in recent_set]
+        return fresh + stale
 
     # ------------------------------------------------------------------ util
     @property
@@ -173,8 +205,9 @@ class StockMediaClient:
                 return None  # erro de chave/rede: não insistir
             hits = payload.get("hits", [])
             vertical = height > width
-            # Prioriza clipes com a orientação desejada
+            # Prioriza clipes com a orientação desejada e não usados em execuções recentes
             hits.sort(key=lambda h: (self._pixabay_orient_penalty(h, vertical)))
+            hits = self._sort_fresh(hits, lambda h: f"pixabay_v_{h.get('id')}")
             for hit in hits:
                 key_id = f"pixabay_v_{hit.get('id')}"
                 if key_id in self.used_ids:
@@ -189,7 +222,7 @@ class StockMediaClient:
                 dest = self.video_cache / f"pixabay_{hit['id']}.mp4"
                 if not (dest.exists() and dest.stat().st_size > 10_000) and not self._download(item["url"], dest):
                     continue
-                self.used_ids.add(key_id)
+                self._mark_used(key_id)
                 self._add_credit(
                     f"- Vídeo Pixabay {hit['id']} | '{q}' | Autor: {hit.get('user', '?')} | {hit.get('pageURL', '')}"
                 )
@@ -214,7 +247,8 @@ class StockMediaClient:
             )
             if payload is None:
                 return None
-            for vid in payload.get("videos", []):
+            videos = self._sort_fresh(payload.get("videos", []), lambda v: f"pexels_v_{v.get('id')}")
+            for vid in videos:
                 key_id = f"pexels_v_{vid.get('id')}"
                 if key_id in self.used_ids:
                     continue
@@ -230,7 +264,7 @@ class StockMediaClient:
                 dest = self.video_cache / f"pexels_{orientation}_{vid['id']}.mp4"
                 if not (dest.exists() and dest.stat().st_size > 10_000) and not self._download(files[0]["link"], dest):
                     continue
-                self.used_ids.add(key_id)
+                self._mark_used(key_id)
                 author = (vid.get("user") or {}).get("name", "?")
                 self._add_credit(f"- Vídeo Pexels {vid['id']} | '{q}' | Autor: {author} | {vid.get('url', '')}")
                 self.log(f"    [Pexels vídeo OK] '{q}' -> {dest.name}")
@@ -299,7 +333,8 @@ class StockMediaClient:
             )
             if payload is None:
                 return None
-            for hit in payload.get("hits", []):
+            hits = self._sort_fresh(payload.get("hits", []), lambda h: f"pixabay_i_{h.get('id')}")
+            for hit in hits:
                 key_id = f"pixabay_i_{hit.get('id')}"
                 url = hit.get("largeImageURL") or hit.get("webformatURL")
                 if key_id in self.used_ids or not url:
@@ -307,7 +342,7 @@ class StockMediaClient:
                 dest = self.image_cache / f"pixabay_{hit['id']}.jpg"
                 if not (dest.exists() and dest.stat().st_size > 5_000) and not self._download(url, dest, 5_000):
                     continue
-                self.used_ids.add(key_id)
+                self._mark_used(key_id)
                 self._add_credit(
                     f"- Imagem Pixabay {hit['id']} | '{q}' | Autor: {hit.get('user', '?')} | {hit.get('pageURL', '')}"
                 )
@@ -326,7 +361,8 @@ class StockMediaClient:
             )
             if payload is None:
                 return None
-            for photo in payload.get("photos", []):
+            photos = self._sort_fresh(payload.get("photos", []), lambda p: f"pexels_i_{p.get('id')}")
+            for photo in photos:
                 key_id = f"pexels_i_{photo.get('id')}"
                 src = photo.get("src") or {}
                 url = src.get("large2x") or src.get("original")
@@ -335,7 +371,7 @@ class StockMediaClient:
                 dest = self.image_cache / f"pexels_{photo['id']}.jpg"
                 if not (dest.exists() and dest.stat().st_size > 5_000) and not self._download(url, dest, 5_000):
                     continue
-                self.used_ids.add(key_id)
+                self._mark_used(key_id)
                 self._add_credit(
                     f"- Foto Pexels {photo['id']} | '{q}' | Autor: {photo.get('photographer', '?')} | {photo.get('url', '')}"
                 )

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from .config import LOGO_CIRCLE_PATH, LOGO_PATH
+from .config import BANNER_PATH, LOGO_CIRCLE_PATH, LOGO_PATH
 from .security import safe_color
 
 BRAND_BG = "#0B1120"
@@ -95,5 +95,38 @@ def create_fallback_card(title: str, subtitle: str, out_png: Path, width: int = 
         draw.multiline_text((margin, int(height * 0.62)), textwrap.fill(subtitle, width=32 if vertical else 52),
                             font=sub_font, fill="#94A3B8", spacing=12)
     draw.rectangle([(margin, height - 110), (width - margin, height - 102)], fill=accent)
+    img.save(out_png)
+    return out_png
+
+
+def create_intro_card(out_png: Path, width: int = 1920, height: int = 1080) -> Path:
+    """Cria a tela de abertura oficial apresentando o canal ForgeBrain BR."""
+    img = Image.new("RGB", (width, height), "#04070D")
+    draw = ImageDraw.Draw(img)
+    vertical = height > width
+
+    if BANNER_PATH.exists():
+        banner = Image.open(BANNER_PATH).convert("RGB")
+        target_w = int(width * (0.90 if vertical else 0.72))
+        ratio = target_w / banner.width
+        target_h = int(banner.height * ratio)
+        banner_rs = banner.resize((target_w, target_h), Image.LANCZOS)
+        x = (width - target_w) // 2
+        y = (height - target_h) // 2 - (40 if vertical else 20)
+        img.paste(banner_rs, (x, y))
+        sub_y = y + target_h + 36
+    else:
+        logo = make_circle_logo()
+        if logo:
+            lsize = 240 if vertical else 280
+            limg = Image.open(logo).convert("RGBA").resize((lsize, lsize), Image.LANCZOS)
+            img.paste(limg, ((width - lsize) // 2, int(height * 0.28)), limg)
+        sub_y = int(height * 0.65)
+
+    sub_font = _load_font(34 if vertical else 30)
+    tag = "youtube.com/@ForgeBrainBR"
+    bbox = draw.textbbox((0, 0), tag, font=sub_font)
+    tw = bbox[2] - bbox[0]
+    draw.text(((width - tw) // 2, sub_y), tag, font=sub_font, fill=BRAND_ACCENT)
     img.save(out_png)
     return out_png

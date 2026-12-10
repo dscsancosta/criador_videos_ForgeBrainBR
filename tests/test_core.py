@@ -4,9 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from forgebrain.media_sources import StockMediaClient
 from forgebrain.pipeline import normalize_episode, validate_episode
 from forgebrain.security import mask_secret, redact, register_secret, safe_resolve, sanitize_slug
 from forgebrain.subtitles import SceneTiming, build_srt, format_srt_time
+from forgebrain.visuals import create_intro_card
 
 
 def test_sanitize_slug():
@@ -48,3 +50,16 @@ def test_validate_episode():
     norm = normalize_episode(ep)
     assert norm["scenes"][0]["id"] == "a_b"
     assert norm["scenes"][0]["accent_color"] == "#F59E0B"
+
+
+def test_sort_fresh_avoids_recent(tmp_path: Path):
+    client = StockMediaClient(None, None, tmp_path, tmp_path)
+    client.recent_ids = ["pixabay_v_1", "pixabay_v_2"]
+    items = [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}]
+    ordered = client._sort_fresh(items, lambda h: f"pixabay_v_{h['id']}")
+    assert [x["id"] for x in ordered[:2]] == [3, 4]
+
+
+def test_create_intro_card(tmp_path: Path):
+    out = create_intro_card(tmp_path / "intro.png", 1280, 720)
+    assert out.exists() and out.stat().st_size > 1000

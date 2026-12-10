@@ -22,6 +22,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--gemini-model", default=GEMINI_MODELS[0])
     p.add_argument("--no-burn-subs", action="store_true")
     p.add_argument("--no-logo", action="store_true", help="Não aplica a marca d'água do canal")
+    p.add_argument("--no-intro", action="store_true", help="Não adiciona a abertura do canal")
+    p.add_argument("--video-speed", type=float, default=1.0, help="Velocidade dos clipes de vídeo (ex.: 1.25)")
     p.add_argument("--skip-short", action="store_true")
     p.add_argument("--skip-long", action="store_true")
     p.add_argument("--demo-offline", action="store_true", help="Testa o pipeline sem TTS nem APIs")
@@ -46,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
         gemini_model=args.gemini_model,
         burn_subtitles=not args.no_burn_subs,
         watermark_logo=not args.no_logo,
+        intro_channel=not args.no_intro,
+        video_speed=max(0.5, min(2.0, args.video_speed)),
         make_long=not args.skip_long,
         make_short=not args.skip_short,
         demo_offline=args.demo_offline,

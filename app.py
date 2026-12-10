@@ -18,11 +18,12 @@ from PIL import Image
 from forgebrain import APP_NAME, CHANNEL_URL, __version__
 from forgebrain.ai_images import GEMINI_MODELS, GeminiImageClient, GeminiImageError, test_gemini_key
 from forgebrain.config import (
-    AI_CACHE_DIR, BROLL_CACHE_DIR, EPISODES_DIR, FAVICON_PATH, IMAGE_CACHE_DIR, OUTPUT_DIR, PROJECT_ROOT,
-    ApiKeys, BuildOptions,
+    AI_CACHE_DIR, BROLL_CACHE_DIR, EPISODES_DIR, FAVICON_PATH, IMAGE_CACHE_DIR, LOGO_PATH, OUTPUT_DIR,
+    PROJECT_ROOT, ApiKeys, BuildOptions,
 )
 from forgebrain.ffmpeg_utils import ffmpeg_available
 from forgebrain.media_sources import StockMediaClient, test_pexels_key, test_pixabay_key
+from forgebrain.news_gemini import GEMINI_TEXT_MODELS, fetch_trends_24h, generate_episode_json
 from forgebrain.pipeline import VISUAL_SOURCES, EpisodeBuilder, normalize_episode, validate_episode
 from forgebrain.security import looks_like_api_key, mask_secret, redact, register_secret, sanitize_id, sanitize_slug
 from forgebrain.tts import VOICES_PT_BR, list_portuguese_voices, preview_voice
@@ -119,6 +120,7 @@ st.session_state.setdefault("ui_keys", {"pixabay": "", "pexels": "", "gemini": "
 st.session_state.setdefault("last_result", None)
 st.session_state.setdefault("search_results", {})
 st.session_state.setdefault("ai_previews", {})
+st.session_state.setdefault("trends_24h", [])
 
 ep: dict = st.session_state.episode
 
@@ -136,16 +138,17 @@ def current_keys() -> ApiKeys:
 
 
 # --------------------------------------------------------------------------- cabeçalho
-hero_logo, hero_text = st.columns([1, 11], vertical_alignment="center")
+hero_logo, hero_text = st.columns([2, 10], vertical_alignment="center")
 with hero_logo:
-    if LOGO:
-        st.image(str(LOGO), width=88)
+    thumb = LOGO_PATH if LOGO_PATH.exists() else LOGO
+    if thumb:
+        st.image(str(thumb), width=110)
+    st.link_button("🔔 Seguir o Canal", CHANNEL_URL, use_container_width=True)
 with hero_text:
     st.markdown(
         f"""<div class="fb-hero"><div><h1>FORGEBRAIN <span>BR</span> · STUDIO</h1>
-<p>Roteiro → narração neural → mídia por cena (Pixabay · Pexels · Gemini) → 16:9 + Shorts 9:16</p>
-<span class="fb-pill">v{__version__}</span><span class="fb-pill">PT-BR</span>
-<a class="fb-pill" href="{CHANNEL_URL}" target="_blank">▶ youtube.com/@ForgeBrainBR</a></div></div>""",
+<p>Dados · Inteligência · Ação — Narração neural + mídia automática → 16:9 e Shorts 9:16</p>
+<span class="fb-pill">v{__version__}</span><span class="fb-pill">PT-BR</span></div></div>""",
         unsafe_allow_html=True,
     )
 if LOGO:
@@ -197,6 +200,10 @@ with st.sidebar:
     make_short = c2.toggle("Short 9:16", value=True)
     burn_subs = c1.toggle("Legendas", value=True)
     watermark = c2.toggle("Logo no vídeo", value=True)
+    intro_channel = st.toggle("Apresentar o canal no início", value=True,
+                              help="Insere abertura oficial do ForgeBrain BR antes das cenas.")
+    video_speed = st.slider("Velocidade dos vídeos (B-roll)", 0.50, 2.00, 1.00, 0.05, format="%.2fx",
+                            help="Ajusta a velocidade de reprodução dos clipes baixados do Pixabay/Pexels.")
     quality = st.select_slider("Qualidade × velocidade", ["Rascunho", "Rápido", "Padrão", "Máxima"], value="Padrão")
     preset, crf = {"Rascunho": ("ultrafast", 28), "Rápido": ("veryfast", 23),
                    "Padrão": ("medium", 20), "Máxima": ("slow", 18)}[quality]
@@ -211,7 +218,8 @@ with st.sidebar:
 options = BuildOptions(
     visual_source=visual_source, stock_provider=stock_provider, gemini_model=gemini_model.strip(),
     gemini_style=gemini_style.strip()[:600], burn_subtitles=burn_subs, make_long=make_long, make_short=make_short,
-    watermark_logo=watermark, demo_offline=demo_offline, crf=crf, preset=preset,
+    watermark_logo=watermark, intro_channel=intro_channel, video_speed=video_speed, demo_offline=demo_offline,
+    crf=crf, preset=preset,
 )
 keys = current_keys()
 
@@ -224,9 +232,71 @@ m3.metric("Duração estimada 16:9", f"{words / 2.6 / 60:.1f} min")
 m4.metric("Fontes ativas", " · ".join(n for n, k in (("Pixabay", keys.pixabay), ("Pexels", keys.pexels),
                                                      ("Gemini", keys.gemini)) if k) or "Nenhuma")
 
-tab_ep, tab_scenes, tab_search, tab_build, tab_lib = st.tabs(
-    ["📝 Episódio", "🎬 Cenas", "🖼️ Buscar imagens", "🚀 Gerar vídeo", "📁 Biblioteca"]
+tab_ai, tab_ep, tab_scenes, tab_search, tab_build, tab_lib = st.tabs(
+    ["✨ Criar com IA (24h)", "📝 Episódio", "🎬 Cenas", "🖼️ Buscar imagens", "🚀 Gerar vídeo", "📁 Biblioteca"]
 )
+
+# --------------------------------------------------------------------------- aba criar com IA (24h)
+with tab_ai:
+    st.markdown("##### Criar novo episódio a partir de tendências das últimas 24 horas")
+    if not keys.gemini:
+        st.warning("Cole sua chave **Gemini** na barra lateral (ou no `.env`) para buscar tendências e gerar o JSON.")
+    a1, a2, a3 = st.columns([3, 1, 1])
+    niche = a1.text_input("Tema / nicho da busca",
+                          value="Inteligência Artificial, Tecnologia, Cibersegurança e Ciência")
+    text_model = a2.selectbox("Modelo Gemini", GEMINI_TEXT_MODELS)
+    target_min = a3.slider("Duração 16:9 (min)", 1.0, 15.0, 4.0, 0.5)
+    short_sec = st.slider("Duração alvo do Short (seg)", 30, 60, 45, 5)
+
+    if st.button("🔍 Buscar tendências das últimas 24h", type="primary", disabled=not keys.gemini,
+                 use_container_width=True):
+        try:
+            with st.spinner("Pesquisando notícias e tendências das últimas 24 horas…"):
+                st.session_state.trends_24h = fetch_trends_24h(keys.gemini, niche=niche, model=text_model)
+        except GeminiImageError as exc:
+            st.error(str(exc))
+
+    trends = st.session_state.trends_24h
+    chosen_topic: dict[str, str] | None = None
+    if trends:
+        st.markdown("##### Escolha uma tendência para transformar em episódio:")
+        idx_pick = st.radio(
+            "Tendências encontradas",
+            range(len(trends)),
+            format_func=lambda k: f"{trends[k]['title']} ({trends[k]['source']})",
+            label_visibility="collapsed",
+        )
+        chosen_topic = trends[idx_pick]
+        st.info(f"**Resumo:** {chosen_topic['summary']}\n\n"
+                f"**Por que agora:** {chosen_topic['why_trending']}\n\n"
+                f"**Ângulo sugerido:** {chosen_topic['suggested_angle']}")
+
+    with st.expander("Ou informe um tema manual para a IA roteirizar", expanded=not bool(trends)):
+        manual_title = st.text_input("Assunto / notícia personalizada", key="manual_ai_topic")
+        manual_notes = st.text_area("Contexto adicional (opcional)", key="manual_ai_notes", height=80)
+        if manual_title.strip():
+            chosen_topic = {"title": manual_title.strip(), "summary": manual_notes.strip(),
+                            "source": "Tema manual", "suggested_angle": "Análise prática ForgeBrain BR"}
+
+    if st.button("🤖 Gerar JSON no padrão ForgeBrain e carregar", disabled=not (keys.gemini and chosen_topic),
+                 use_container_width=True):
+        try:
+            with st.spinner(f"Gerando roteiro para ~{target_min:.1f} min com {text_model}…"):
+                new_ep = generate_episode_json(
+                    keys.gemini, chosen_topic, target_minutes=target_min,
+                    short_seconds=short_sec, voice=ep.get("voice", VOICES_PT_BR[0]), model=text_model,
+                )
+            EPISODES_DIR.mkdir(exist_ok=True)
+            fname = f"{new_ep['slug']}.json"
+            (EPISODES_DIR / fname).write_text(
+                json.dumps(new_ep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            st.session_state.episode = attach_uids(new_ep)
+            st.session_state.episode_file = fname
+            st.success(f"Episódio criado e salvo em `episodes/{fname}`! Já carregado nas abas Episódio, Cenas e Gerar vídeo.")
+            st.rerun()
+        except GeminiImageError as exc:
+            st.error(str(exc))
 
 # --------------------------------------------------------------------------- aba episódio
 with tab_ep:

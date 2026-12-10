@@ -17,7 +17,7 @@ from .media_sources import MediaResult, StockMediaClient
 from .security import redact, safe_color, safe_resolve, sanitize_id, sanitize_slug
 from .subtitles import SceneTiming, build_srt
 from .tts import generate_narration
-from .visuals import create_fallback_card, make_watermark
+from .visuals import create_fallback_card, create_intro_card, make_watermark
 
 LogFn = Callable[[str], None]
 ProgressFn = Callable[[float, str], None]
@@ -199,7 +199,10 @@ class EpisodeBuilder:
         fade_out_start = max(0.0, duration - 0.3)
         fades = f"fade=t=in:st=0:d=0.3,fade=t=out:st={fade_out_start:.3f}:d=0.3"
         if media.kind == "video":
-            vf = (f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+            speed_filter = (
+                f"setpts=PTS/{self.opt.video_speed:.3f}," if abs(self.opt.video_speed - 1.0) > 1e-3 else ""
+            )
+            vf = (f"{speed_filter}scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
                   f"fps={fps},eq=brightness=-0.05:contrast=1.06,setsar=1,{fades},format=yuv420p")
             cmd = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(media.path), "-i", str(audio)]
         else:
@@ -227,6 +230,28 @@ class EpisodeBuilder:
         clips: list[Path] = []
         timings: list[SceneTiming] = []
         cursor = 0.0
+
+        if self.opt.intro_channel:
+            self.log(f"  [{label} 0/{len(scenes)}] Abertura oficial do canal")
+            intro_scene = {
+                "id": "intro_canal",
+                "narration": "ForgeBrain BR. Dados, Inteligência e Ação.",
+            }
+            intro_narr = generate_narration(
+                intro_scene, voice, rate, work_dir / "00_intro_canal.m4a",
+                self.base_dir, self.opt.demo_offline,
+            )
+            intro_dur = get_media_duration(intro_narr.audio)
+            intro_img = create_intro_card(work_dir / "00_intro_canal.png", width, height)
+            intro_clip = self.render_scene_clip(
+                MediaResult(intro_img, "image", "canal"),
+                intro_narr.audio, intro_dur, work_dir / "00_intro_canal.mp4",
+                width, height, 0,
+            )
+            clips.append(intro_clip)
+            cursor += intro_dur
+            self.report.append({"formato": label, "cena": "intro_canal", "fonte": "canal", "tipo": "intro",
+                                "duração (s)": f"{intro_dur:.1f}", "arquivo": intro_img.name})
 
         for idx, scene in enumerate(scenes, 1):
             sid = scene["id"]

@@ -18,7 +18,9 @@ IMAGE_CACHE_DIR = CACHE_DIR / "images"
 AI_CACHE_DIR = CACHE_DIR / "ai_images"
 LOGO_PATH = ASSETS_DIR / "logo.png"
 LOGO_CIRCLE_PATH = ASSETS_DIR / "logo_circle.png"
+BANNER_PATH = ASSETS_DIR / "banner.jpg"
 FAVICON_PATH = ASSETS_DIR / "favicon.png"
+RECENT_MEDIA_FILE = CACHE_DIR / "recent_media.json"
 
 KEY_NAMES = ("PIXABAY_API_KEY", "PEXELS_API_KEY", "GEMINI_API_KEY")
 
@@ -91,6 +93,8 @@ class BuildOptions:
     make_long: bool = True
     make_short: bool = True
     watermark_logo: bool = True
+    intro_channel: bool = True
+    video_speed: float = 1.0
     demo_offline: bool = False
     crf: int = 20
     preset: str = "medium"
