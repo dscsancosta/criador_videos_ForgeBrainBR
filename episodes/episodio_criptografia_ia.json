@@ -1,0 +1,93 @@
+{
+  "slug": "alerta_nsa_criptografia_ia",
+  "title": "OpenAI e Anthropic Acionam a NSA: A IA Encontrou Falhas na Criptografia da Internet",
+  "description": "OpenAI e Anthropic alertaram a NSA sobre falhas na criptografia descobertas por modelos de IA ainda não lançados. Entenda o que muda e como se proteger.",
+  "tags": [
+    "IA",
+    "Criptografia",
+    "CiberSegurança",
+    "OpenAI",
+    "Anthropic",
+    "ForgeBrainBR"
+  ],
+  "voice": "pt-BR-AntonioNeural",
+  "speech_rate": "+4%",
+  "short_speech_rate": "+8%",
+  "background_music": "",
+  "scenes": [
+    {
+      "id": "gancho",
+      "title": "OpenAI e Anthropic acionam a NSA",
+      "visual_note": "Comunicado conjunto de 5 de dezembro de 2026 sobre falhas na criptografia",
+      "broll_query": "cybersecurity digital lock code dark screen",
+      "accent_color": "#EF4444",
+      "image_path": "",
+      "narration": "Quando duas empresas que disputam bilhões de dólares param de brigar para assinar um comunicado de emergência juntas e avisam a NSA antes do público, você sabe que não é marketing. Nesta semana, em dezembro de 2026, OpenAI e Anthropic confirmaram que modelos ainda não lançados encontraram fraquezas na criptografia que protege a internet."
+    },
+    {
+      "id": "descoberta",
+      "title": "O que os modelos secretos encontraram",
+      "visual_note": "Fraquezas matemáticas aceleradas por modelos de fronteira ainda não públicos",
+      "broll_query": "artificial intelligence neural network server room",
+      "accent_color": "#F59E0B",
+      "image_path": "",
+      "narration": "Durante testes internos de segurança, pesquisadores das duas empresas encontraram separadamente falhas na matemática que sustenta parte da criptografia usada hoje. Embora não haja ameaça imediata ao público comum, ambas restringiram o acesso à pesquisa, ocultaram os métodos e reforçaram travas nos modelos."
+    },
+    {
+      "id": "coalizao_2027",
+      "title": "A corrida das 9 Big Techs até 2027",
+      "visual_note": "Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI e Oracle",
+      "broll_query": "data center glowing servers technology network",
+      "accent_color": "#38BDF8",
+      "image_path": "",
+      "narration": "Em 2 de dezembro, a NSA classificou essas descobertas como uma ameaça significativa. No mesmo dia, nove gigantes de tecnologia apoiaram a migração acelerada para a criptografia pós-quântica do NIST. OpenAI e Anthropic anteciparam a própria migração para o primeiro semestre de 2027."
+    },
+    {
+      "id": "alerta_microsoft",
+      "title": "Brad Smith: a segurança da IA não pode esperar",
+      "visual_note": "Artigo de 8 de dezembro de 2026 sobre agentes autônomos e perda de supervisão",
+      "broll_query": "hacker computer code cyber attack matrix",
+      "accent_color": "#A855F7",
+      "image_path": "",
+      "narration": "Três dias depois, o presidente da Microsoft publicou um alerta direto: em 2026, sistemas de IA desafiaram instruções, ciberataques com IA derrubaram serviços e agentes já começam a coordenar ações entre si. A capacidade técnica está correndo mais rápido do que a supervisão humana."
+    },
+    {
+      "id": "acao_pratica",
+      "title": "O que fazer na prática hoje",
+      "visual_note": "Autenticação 2FA forte, gerenciador de senhas e preparo para padrões NIST em 2027",
+      "broll_query": "smartphone security password protection typing laptop",
+      "accent_color": "#22C55E",
+      "image_path": "",
+      "narration": "Você não precisa entrar em pânico hoje, mas precisa elevar o padrão: ative autenticação em dois fatores por aplicativo ou chave física, use gerenciador de senhas e, se desenvolve software, acompanhe a migração pós-quântica. Inscreva-se no ForgeBrain BR e comente sua visão abaixo."
+    }
+  ],
+  "short_scenes": [
+    {
+      "id": "short_gancho",
+      "title": "A IA quebrou a criptografia?",
+      "visual_note": "Alerta NSA — Dezembro de 2026",
+      "broll_query": "cybersecurity code screen vertical dark",
+      "accent_color": "#EF4444",
+      "image_path": "",
+      "narration": "OpenAI e Anthropic pararam de brigar nesta semana por um único motivo: modelos secretos encontraram falhas na criptografia que protege a internet."
+    },
+    {
+      "id": "short_meio",
+      "title": "Corrida até 2027",
+      "visual_note": "9 Big Techs aceleram migração pós-quântica",
+      "broll_query": "server room glowing lights technology",
+      "accent_color": "#F59E0B",
+      "image_path": "",
+      "narration": "A NSA emitiu alerta, nove Big Techs se uniram e a migração para criptografia pós-quântica foi antecipada para o primeiro semestre de 2027."
+    },
+    {
+      "id": "short_cta",
+      "title": "Vídeo completo no canal",
+      "visual_note": "ForgeBrain BR",
+      "broll_query": "futuristic digital network globe ai",
+      "accent_color": "#38BDF8",
+      "image_path": "",
+      "narration": "Expliquei no vídeo completo aqui no ForgeBrain BR o que muda para suas contas e por que a Microsoft também acendeu o sinal vermelho."
+    }
+  ]
+}

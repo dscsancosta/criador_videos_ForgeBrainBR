@@ -1,0 +1,36 @@
+# ===== Segredos (NUNCA versionar) =====
+.env
+.env.*
+!.env.example
+*.env.txt
+.streamlit/secrets.toml
+
+# ===== Saídas e cache pesados =====
+output/
+saida_*/
+cache/
+broll_cache/
+media/uploads/
+*.mp4
+*.m4a
+*.mp3
+*.wav
+*.srt
+render.log
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# ===== IDE / SO =====
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
