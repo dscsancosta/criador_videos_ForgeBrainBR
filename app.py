@@ -181,6 +181,9 @@ with st.sidebar:
     key_input("Pixabay", "pixabay", env_keys.pixabay, "https://pixabay.com/api/docs/", test_pixabay_key)
     key_input("Pexels", "pexels", env_keys.pexels, "https://www.pexels.com/api/", test_pexels_key)
     key_input("Gemini", "gemini", env_keys.gemini, "https://aistudio.google.com/apikey", test_gemini_key)
+    st.caption("💡 No **nível gratuito** do Gemini, a busca de tendências e criação de roteiro JSON (`gemini-3.5-flash-lite`) "
+               "funciona normalmente; já a geração de imagens por IA pode exigir faturamento ativo (Pixabay/Pexels "
+               "entram automaticamente como fallback gratuito).")
 
     st.divider()
     st.subheader("🎨 Mídia por cena")

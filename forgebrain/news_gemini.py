@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote_plus
 
 import requests
 
@@ -16,10 +18,8 @@ from .security import redact, sanitize_slug
 
 GEMINI_TEXT_MODELS = (
     "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
     "gemini-3.8-flash",
-    "gemini-3.1-pro-preview",
-    "gemini-2.5-pro",
+    "gemini-3.5-flash",
 )
 
 
@@ -86,29 +86,60 @@ def _call_gemini_text(
     return text
 
 
+def _fetch_google_news_rss(niche: str, limit: int = 20) -> list[dict[str, str]]:
+    """Busca manchetes reais das últimas 24h no Google News RSS (gratuito, sem cota de API)."""
+    terms = " ".join(w.strip(",;") for w in niche.split() if len(w.strip(",;")) > 2)[:120]
+    url = f"https://news.google.com/rss/search?q={quote_plus(terms + ' when:1d')}&hl=pt-BR&gl=BR&ceid=BR:pt-419"
+    session = build_session()
+    try:
+        resp = session.get(url, timeout=15)
+        resp.raise_for_status()
+        root = ET.fromstring(resp.text)
+    except (requests.RequestException, ET.ParseError):
+        return []
+    out: list[dict[str, str]] = []
+    for item in root.findall(".//item")[:limit]:
+        title = (item.findtext("title") or "").strip()
+        pub = (item.findtext("pubDate") or "").strip()
+        source = (item.findtext("source") or "").strip()
+        if title:
+            out.append({"title": title, "source": source, "pubDate": pub})
+    return out
+
+
 def fetch_trends_24h(
     api_key: str,
     niche: str = "Inteligência Artificial, Tecnologia, Cibersegurança e Ciência",
     model: str = "gemini-3.5-flash-lite",
     count: int = 6,
 ) -> list[dict[str, str]]:
-    """Usa Gemini com Google Search grounding para buscar notícias/tendências das últimas 24h."""
+    """Busca notícias reais das últimas 24h (Google News RSS) e usa Gemini para selecionar e estruturar."""
     today = datetime.now().strftime("%d/%m/%Y %H:%M")
-    prompt = (
-        f"Data e hora atual: {today}. "
-        f"Pesquise na web as {count} notícias ou tendências MAIS RELEVANTES das últimas 24 horas "
-        f"sobre: {niche}.\n"
-        f"Foque em fatos reais, anúncios oficiais, pesquisas, vulnerabilidades ou lançamentos recentes "
-        f"que tenham alto potencial de retenção no canal brasileiro de tecnologia ForgeBrain BR.\n\n"
-        f"Responda EXCLUSIVAMENTE com um array JSON válido (sem markdown nem texto fora do JSON), "
-        f"onde cada item tem exatamente estas chaves:\n"
-        f'- "title": título jornalístico direto em português (máx 90 caracteres)\n'
-        f'- "summary": resumo objetivo do fato em 2 frases em português\n'
-        f'- "source": veículo/fonte e data/hora aproximada\n'
-        f'- "why_trending": por que isso importa para o público agora\n'
-        f'- "suggested_angle": ângulo de vídeo sugerido para o canal ForgeBrain BR'
-    )
-    raw = _call_gemini_text(api_key, model, prompt, use_search=True, json_mode=False)
+    headlines = _fetch_google_news_rss(niche, limit=20)
+    if headlines:
+        feed_txt = "\n".join(
+            f"- {h['title']} | Fonte: {h['source'] or 'Google News'} | Data: {h['pubDate']}"
+            for h in headlines
+        )
+        prompt = (
+            f"Data e hora atual: {today}.\n"
+            f"Abaixo estão notícias REAIS das últimas 24 horas sobre '{niche}':\n\n{feed_txt}\n\n"
+            f"Selecione as {count} notícias com maior potencial de retenção para o canal ForgeBrain BR "
+            f"(Inteligência Artificial, Tecnologia e Cibersegurança).\n"
+            f"Responda EXCLUSIVAMENTE com um array JSON válido, cada item contendo:\n"
+            f'- "title": título jornalístico direto em português (máx 90 caracteres)\n'
+            f'- "summary": resumo objetivo do fato em 2 frases em português\n'
+            f'- "source": veículo/fonte e data\n'
+            f'- "why_trending": por que isso importa para o público agora\n'
+            f'- "suggested_angle": ângulo de vídeo sugerido para o canal ForgeBrain BR'
+        )
+        raw = _call_gemini_text(api_key, model, prompt, use_search=False, json_mode=True)
+    else:
+        prompt = (
+            f"Data e hora atual: {today}. Liste {count} tendências atuais relevantes sobre '{niche}' "
+            f"em array JSON com chaves: title, summary, source, why_trending, suggested_angle."
+        )
+        raw = _call_gemini_text(api_key, model, prompt, use_search=False, json_mode=True)
     parsed = _extract_json_block(raw)
     if not isinstance(parsed, list):
         raise GeminiImageError("Formato inesperado ao listar tendências.")
