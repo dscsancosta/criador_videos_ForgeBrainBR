@@ -15,9 +15,11 @@ from .pipeline import normalize_episode, validate_episode
 from .security import redact, sanitize_slug
 
 GEMINI_TEXT_MODELS = (
-    "gemini-2.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3.1-pro-preview",
     "gemini-2.5-pro",
-    "gemini-2.0-flash",
 )
 
 
@@ -71,7 +73,10 @@ def _call_gemini_text(
             msg = resp.json().get("error", {}).get("message", "")
         except ValueError:
             msg = resp.text[:300]
-        raise GeminiImageError(redact(f"Gemini HTTP {resp.status_code}: {msg[:400]}"))
+        raise GeminiImageError(redact(f"Gemini HTTP {resp.status_code}: {msg[:400]}") + (
+            " — Cota esgotada ou faturamento não ativado no Google AI Studio para este modelo."
+            if resp.status_code == 429 else ""
+        ))
 
     data = resp.json()
     parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
@@ -84,7 +89,7 @@ def _call_gemini_text(
 def fetch_trends_24h(
     api_key: str,
     niche: str = "Inteligência Artificial, Tecnologia, Cibersegurança e Ciência",
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.5-flash-lite",
     count: int = 6,
 ) -> list[dict[str, str]]:
     """Usa Gemini com Google Search grounding para buscar notícias/tendências das últimas 24h."""
@@ -132,7 +137,7 @@ def generate_episode_json(
     target_minutes: float = 4.0,
     short_seconds: int = 45,
     voice: str = "pt-BR-AntonioNeural",
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.5-flash-lite",
 ) -> dict[str, Any]:
     """Gera um manifesto JSON completo no padrão ForgeBrain BR calibrado para o tempo escolhido."""
     target_words = max(120, int(round(target_minutes * 150)))
