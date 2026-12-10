@@ -147,7 +147,7 @@ with hero_logo:
     st.link_button("🔔 Seguir o Canal", CHANNEL_URL, use_container_width=True)
 with hero_text:
     st.markdown(
-        f"""<div class="fb-hero"><div><h1>FORGEBRAIN <span>BR</span> · STUDIO</h1>
+        f"""<div class="fb-hero"><div><h1>FORGE <span>BRAIN</span> · STUDIO</h1>
 <p>Dados · Inteligência · Ação — Narração neural + mídia automática → 16:9 e Shorts 9:16</p>
 <span class="fb-pill">v{__version__}</span><span class="fb-pill">PT-BR</span></div></div>""",
         unsafe_allow_html=True,
@@ -681,6 +681,6 @@ with tab_lib:
 
 st.markdown(
     f"<div style='text-align:center;color:#64748B;margin-top:2rem;font-size:.8rem'>"
-    f"{APP_NAME} v{__version__} · feito para <a href='{CHANNEL_URL}' target='_blank'>ForgeBrain BR</a></div>",
+    f"{APP_NAME} v{__version__} · feito para <a href='{CHANNEL_URL}' target='_blank'>Forge Brain</a></div>",
     unsafe_allow_html=True,
 )

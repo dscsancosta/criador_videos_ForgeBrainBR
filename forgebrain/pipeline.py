@@ -189,36 +189,122 @@ class EpisodeBuilder:
                              include_logo=not self.opt.watermark_logo)
         return MediaResult(card, "image", "card")
 
+    def _video_duration_eff(self, path: Path) -> float:
+        return max(0.5, get_media_duration(path) / max(0.5, self.opt.video_speed))
+
+    def resolve_visual_segments(
+        self, scene: dict, duration: float, width: int, height: int, work_dir: Path
+    ) -> list[tuple[MediaResult, float]]:
+        """Retorna segmentos (mídia, duração) que cobrem `duration` sem repetir um vídeo em loop."""
+        primary = self.resolve_visual(scene, width, height, work_dir)
+        if primary.kind != "video":
+            return [(primary, duration)]
+
+        eff = self._video_duration_eff(primary.path)
+        if eff >= duration - 0.15:
+            return [(primary, duration)]
+
+        # Clipe mais curto que a cena: busca clipes adicionais (ou imagem) em vez de fazer loop
+        segments: list[tuple[MediaResult, float]] = [(primary, eff)]
+        remaining = duration - eff
+        query = (scene.get("broll_query") or scene.get("title") or "").strip()
+        title_pt = (scene.get("title") or "").strip()
+
+        for _ in range(3):
+            if remaining <= 0.2 or not self.stock.has_any_key or not query:
+                break
+            extra = self.stock.fetch_video(query, width, height, alt_query_pt=title_pt)
+            if not extra:
+                break
+            extra_eff = self._video_duration_eff(extra.path)
+            seg_d = min(remaining, extra_eff)
+            segments.append((extra, seg_d))
+            remaining -= seg_d
+
+        if remaining > 0.2:
+            # Completa o restante com imagem (sem repetir vídeo em loop)
+            img_seg: MediaResult | None = None
+            if self.stock.has_any_key and query:
+                img_seg = self.stock.fetch_image(query, width, height, alt_query_pt=title_pt)
+            if not img_seg and self.gemini:
+                try:
+                    img_seg = self.gemini.scene_image(scene, self.opt.gemini_style, width, height)
+                except GeminiImageError:
+                    pass
+            if not img_seg:
+                card = work_dir / f"{scene['id']}_fill_card.png"
+                create_fallback_card(
+                    scene.get("title", "Forge Brain"), scene.get("visual_note", ""), card,
+                    width, height, scene.get("accent_color", "#F59E0B"),
+                    include_logo=not self.opt.watermark_logo,
+                )
+                img_seg = MediaResult(card, "image", "card")
+            segments.append((img_seg, remaining))
+
+        return segments
+
     def _encode_args(self) -> list[str]:
         return ["-c:v", "libx264", "-preset", self.opt.preset, "-crf", str(self.opt.crf),
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "44100"]
 
-    def render_scene_clip(self, media: MediaResult, audio: Path, duration: float, out_clip: Path,
-                          width: int, height: int, index: int) -> Path:
+    def render_scene_clip(
+        self, segments: list[tuple[MediaResult, float]], audio: Path, duration: float,
+        out_clip: Path, width: int, height: int, index: int,
+    ) -> Path:
         fps = self.opt.fps
         fade_out_start = max(0.0, duration - 0.3)
         fades = f"fade=t=in:st=0:d=0.3,fade=t=out:st={fade_out_start:.3f}:d=0.3"
-        if media.kind == "video":
-            speed_filter = (
-                f"setpts=PTS/{self.opt.video_speed:.3f}," if abs(self.opt.video_speed - 1.0) > 1e-3 else ""
-            )
-            vf = (f"{speed_filter}scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
-                  f"fps={fps},eq=brightness=-0.05:contrast=1.06,setsar=1,{fades},format=yuv420p")
-            cmd = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(media.path), "-i", str(audio)]
-        else:
-            frames = max(1, int(math.ceil(duration * fps)))
-            # Alterna movimento Ken Burns entre cenas para dar dinamismo
-            if index % 2 == 0:
-                z, x, y = "min(zoom+0.0006,1.10)", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+        speed_filter = f"setpts=PTS/{self.opt.video_speed:.3f}," if abs(self.opt.video_speed - 1.0) > 1e-3 else ""
+
+        if len(segments) == 1:
+            media, _ = segments[0]
+            if media.kind == "video":
+                vf = (f"{speed_filter}scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+                      f"fps={fps},eq=brightness=-0.05:contrast=1.06,setsar=1,{fades},format=yuv420p")
+                cmd = ["ffmpeg", "-y", "-i", str(media.path), "-i", str(audio)]
             else:
-                z, x, y = "if(eq(on,0),1.10,max(zoom-0.0006,1.0))", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
-            vf = (f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,"
-                  f"crop={width * 2}:{height * 2},"
-                  f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s={width}x{height}:fps={fps},"
-                  f"setsar=1,{fades},format=yuv420p")
-            cmd = ["ffmpeg", "-y", "-loop", "1", "-i", str(media.path), "-i", str(audio)]
-        cmd += ["-t", f"{duration:.3f}", "-vf", vf, "-map", "0:v:0", "-map", "1:a:0",
-                *self._encode_args(), "-shortest", str(out_clip)]
+                frames = max(1, int(math.ceil(duration * fps)))
+                if index % 2 == 0:
+                    z, x, y = "min(zoom+0.0006,1.10)", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+                else:
+                    z, x, y = "if(eq(on,0),1.10,max(zoom-0.0006,1.0))", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+                vf = (f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,"
+                      f"crop={width * 2}:{height * 2},"
+                      f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s={width}x{height}:fps={fps},"
+                      f"setsar=1,{fades},format=yuv420p")
+                cmd = ["ffmpeg", "-y", "-loop", "1", "-i", str(media.path), "-i", str(audio)]
+            cmd += ["-t", f"{duration:.3f}", "-vf", vf, "-map", "0:v:0", "-map", "1:a:0",
+                    *self._encode_args(), "-shortest", str(out_clip)]
+            run_cmd(cmd)
+            return out_clip
+
+        # Múltiplos segmentos na mesma cena: normaliza cada trecho e concatena sem loop
+        cmd = ["ffmpeg", "-y"]
+        chains: list[str] = []
+        concat_inputs = []
+        for i, (media, seg_dur) in enumerate(segments):
+            if media.kind == "video":
+                cmd += ["-i", str(media.path)]
+                chains.append(
+                    f"[{i}:v]{speed_filter}trim=0:{seg_dur:.3f},setpts=PTS-STARTPTS,"
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+                    f"fps={fps},eq=brightness=-0.05:contrast=1.06,setsar=1,format=yuv420p[v{i}]"
+                )
+            else:
+                frames = max(1, int(math.ceil(seg_dur * fps)))
+                cmd += ["-loop", "1", "-t", f"{seg_dur:.3f}", "-i", str(media.path)]
+                chains.append(
+                    f"[{i}:v]scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,"
+                    f"crop={width * 2}:{height * 2},"
+                    f"zoompan=z='min(zoom+0.0005,1.08)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                    f":s={width}x{height}:fps={fps},setsar=1,format=yuv420p[v{i}]"
+                )
+            concat_inputs.append(f"[v{i}]")
+        audio_idx = len(segments)
+        cmd += ["-i", str(audio)]
+        chains.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=0,{fades},format=yuv420p[vout]")
+        cmd += ["-filter_complex", ";".join(chains), "-map", "[vout]", "-map", f"{audio_idx}:a:0",
+                "-t", f"{duration:.3f}", *self._encode_args(), "-shortest", str(out_clip)]
         run_cmd(cmd)
         return out_clip
 
@@ -235,7 +321,7 @@ class EpisodeBuilder:
             self.log(f"  [{label} 0/{len(scenes)}] Abertura oficial do canal")
             intro_scene = {
                 "id": "intro_canal",
-                "narration": "ForgeBrain BR. Dados, Inteligência e Ação.",
+                "narration": "Forge Brain. Dados, Inteligência e Ação.",
             }
             intro_narr = generate_narration(
                 intro_scene, voice, rate, work_dir / "00_intro_canal.m4a",
@@ -244,7 +330,7 @@ class EpisodeBuilder:
             intro_dur = get_media_duration(intro_narr.audio)
             intro_img = create_intro_card(work_dir / "00_intro_canal.png", width, height)
             intro_clip = self.render_scene_clip(
-                MediaResult(intro_img, "image", "canal"),
+                [(MediaResult(intro_img, "image", "canal"), intro_dur)],
                 intro_narr.audio, intro_dur, work_dir / "00_intro_canal.mp4",
                 width, height, 0,
             )
@@ -259,15 +345,17 @@ class EpisodeBuilder:
             narr = generate_narration(scene, voice, rate, work_dir / f"{idx:02d}_{sid}.m4a",
                                       self.base_dir, self.opt.demo_offline)
             duration = get_media_duration(narr.audio)
-            media = self.resolve_visual(scene, width, height, work_dir)
-            clip = self.render_scene_clip(media, narr.audio, duration, work_dir / f"{idx:02d}_{sid}.mp4",
+            segments = self.resolve_visual_segments(scene, duration, width, height, work_dir)
+            clip = self.render_scene_clip(segments, narr.audio, duration, work_dir / f"{idx:02d}_{sid}.mp4",
                                           width, height, idx)
             clips.append(clip)
             timings.append(SceneTiming(scene.get("narration", ""), cursor, cursor + duration, narr.words))
             cursor += duration
-            self.report.append({"formato": label, "cena": sid, "fonte": media.source, "tipo": media.kind,
-                                "duração (s)": f"{duration:.1f}", "arquivo": media.path.name})
-            self._step(f"{label}: cena {idx}/{len(scenes)} pronta ({media.source})")
+            sources_used = " + ".join(m.source for m, _ in segments)
+            files_used = ", ".join(m.path.name for m, _ in segments)
+            self.report.append({"formato": label, "cena": sid, "fonte": sources_used,
+                                "tipo": segments[0][0].kind, "duração (s)": f"{duration:.1f}", "arquivo": files_used})
+            self._step(f"{label}: cena {idx}/{len(scenes)} pronta ({sources_used})")
 
         build_srt(timings, out_srt, max_words)
 
@@ -348,7 +436,7 @@ class EpisodeBuilder:
             sources.append("Pexels")
         if self.gemini:
             sources.append(f"Gemini ({self.opt.gemini_model})")
-        self.log(f"=== ForgeBrain BR Studio: {self.data.get('title', slug)} ===")
+        self.log(f"=== Forge Brain Studio: {self.data.get('title', slug)} ===")
         self.log(f"Saída: {self.out_dir}")
         self.log(f"Fontes de mídia ativas: {', '.join(sources) or 'nenhuma (cartões gráficos)'}")
 
@@ -387,7 +475,7 @@ class EpisodeBuilder:
         lines = [self.data.get("title", ""), ""]
         if self.data.get("description"):
             lines += [self.data["description"], ""]
-        lines += [f"Inscreva-se no ForgeBrain BR: {CHANNEL_URL}", ""]
+        lines += [f"Inscreva-se no Forge Brain: {CHANNEL_URL}", ""]
         if self.data.get("tags"):
             lines += [" ".join(f"#{t.strip().replace(' ', '')}" for t in self.data["tags"] if t.strip()), ""]
         if credits:

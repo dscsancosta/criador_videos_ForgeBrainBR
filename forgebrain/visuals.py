@@ -111,7 +111,7 @@ def create_fallback_card(title: str, subtitle: str, out_png: Path, width: int = 
     badge_font = _load_font(34 if vertical else 30)
     draw.rounded_rectangle([(badge_x, margin), (badge_x + 360, margin + 62)], radius=12,
                            fill="#1E293B", outline=accent, width=3)
-    draw.text((badge_x + 24, margin + 12), "FORGEBRAIN BR", font=badge_font, fill=accent)
+    draw.text((badge_x + 24, margin + 12), "FORGE BRAIN", font=badge_font, fill=accent)
 
     title_font = _load_font(72 if vertical else 78)
     draw.multiline_text((margin, int(height * 0.34)), textwrap.fill(title.upper(), width=18 if vertical else 28),
@@ -126,7 +126,7 @@ def create_fallback_card(title: str, subtitle: str, out_png: Path, width: int = 
 
 
 def create_intro_card(out_png: Path, width: int = 1920, height: int = 1080) -> Path:
-    """Cria a tela de abertura oficial apresentando o canal ForgeBrain BR."""
+    """Cria a tela de abertura oficial apresentando o canal Forge Brain."""
     img = Image.new("RGB", (width, height), "#04070D")
     draw = ImageDraw.Draw(img)
     vertical = height > width
