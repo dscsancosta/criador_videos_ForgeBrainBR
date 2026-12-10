@@ -47,16 +47,42 @@ def make_circle_logo(src: Path = LOGO_PATH, dest: Path = LOGO_CIRCLE_PATH, size:
     return dest
 
 
-def make_watermark(out_png: Path, video_width: int, video_height: int, opacity: float = 0.85) -> Path | None:
-    """Marca d'água circular dimensionada para o formato do vídeo."""
+def make_watermark(out_png: Path, video_width: int, video_height: int, opacity: float = 0.88) -> Path | None:
+    """Marca d'água circular do canal com CTA 'Seguir @ForgeBrainBR' para sobrepor no vídeo."""
     logo = make_circle_logo()
     if not logo:
         return None
-    side = int(min(video_width, video_height) * (0.11 if video_height > video_width else 0.10))
-    img = Image.open(logo).convert("RGBA").resize((side, side), Image.LANCZOS)
-    alpha = img.getchannel("A").point(lambda a: int(a * opacity))
-    img.putalpha(alpha)
-    img.save(out_png)
+    vertical = video_height > video_width
+    side = int(min(video_width, video_height) * (0.11 if vertical else 0.095))
+    limg = Image.open(logo).convert("RGBA").resize((side, side), Image.LANCZOS)
+
+    font = _load_font(max(15, int(side * 0.16)))
+    label = "SEGUIR CANAL"
+    dummy = Image.new("RGBA", (10, 10))
+    tb = ImageDraw.Draw(dummy).textbbox((0, 0), label, font=font)
+    tw, th = tb[2] - tb[0], tb[3] - tb[1]
+    pill_w = max(side, tw + 20)
+    pill_h = th + 12
+    total_w = max(side, pill_w)
+    total_h = side + 8 + pill_h
+
+    canvas = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+    canvas.paste(limg, ((total_w - side) // 2, 0), limg)
+    draw = ImageDraw.Draw(canvas)
+    px0 = (total_w - pill_w) // 2
+    py0 = side + 6
+    draw.rounded_rectangle(
+        [(px0, py0), (px0 + pill_w - 1, py0 + pill_h - 1)],
+        radius=pill_h // 2,
+        fill=(11, 17, 32, 220),
+        outline=(245, 158, 11, 240),
+        width=2,
+    )
+    draw.text((px0 + (pill_w - tw) // 2, py0 + 4), label, font=font, fill=(248, 250, 252, 255))
+
+    alpha = canvas.getchannel("A").point(lambda a: int(a * opacity))
+    canvas.putalpha(alpha)
+    canvas.save(out_png)
     return out_png
 
 
@@ -124,7 +150,7 @@ def create_intro_card(out_png: Path, width: int = 1920, height: int = 1080) -> P
         sub_y = int(height * 0.65)
 
     sub_font = _load_font(34 if vertical else 30)
-    tag = "youtube.com/@ForgeBrainBR"
+    tag = "SEGUIR O CANAL · youtube.com/@ForgeBrainBR"
     bbox = draw.textbbox((0, 0), tag, font=sub_font)
     tw = bbox[2] - bbox[0]
     draw.text(((width - tw) // 2, sub_y), tag, font=sub_font, fill=BRAND_ACCENT)

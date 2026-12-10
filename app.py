@@ -262,7 +262,18 @@ with tab_ai:
                           value="Inteligência Artificial, Tecnologia, Cibersegurança e Ciência")
     text_model = a2.selectbox("Modelo Gemini", GEMINI_TEXT_MODELS)
     target_min = a3.slider("Duração 16:9 (min)", 1.0, 15.0, 4.0, 0.5)
-    short_sec = st.slider("Duração alvo do Short (seg)", 30, 60, 45, 5)
+
+    c_mode, c_num, c_short = st.columns([2, 1, 1])
+    scene_mode = c_mode.radio("Quantidade de cenas (máx. 30s por cena)",
+                              ["Automático pelo tempo", "Manual"], horizontal=True)
+    manual_scenes = (
+        int(c_num.number_input("Nº de cenas 16:9", min_value=2, max_value=40,
+                               value=max(2, int(-(-target_min * 60 // 25)))))
+        if scene_mode == "Manual" else None
+    )
+    if scene_mode == "Automático pelo tempo":
+        c_num.caption(f"≈ {max(2, int(-(-target_min * 60 // 25)))} cenas (~25s cada)")
+    short_sec = c_short.slider("Short (seg)", 30, 60, 45, 5)
 
     if st.button("🔍 Buscar tendências das últimas 24h", type="primary", disabled=not keys.gemini,
                  use_container_width=True):
@@ -300,7 +311,8 @@ with tab_ai:
             with st.spinner(f"Gerando roteiro para ~{target_min:.1f} min com {text_model}…"):
                 new_ep = generate_episode_json(
                     keys.gemini, chosen_topic, target_minutes=target_min,
-                    short_seconds=short_sec, voice=ep.get("voice", VOICES_PT_BR[0]), model=text_model,
+                    short_seconds=short_sec, num_scenes=manual_scenes,
+                    voice=ep.get("voice", VOICES_PT_BR[0]), model=text_model,
                 )
             EPISODES_DIR.mkdir(exist_ok=True)
             fname = f"{new_ep['slug']}.json"

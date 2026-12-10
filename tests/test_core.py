@@ -5,10 +5,11 @@ from pathlib import Path
 import pytest
 
 from forgebrain.media_sources import StockMediaClient
+from forgebrain.news_gemini import _split_long_scenes
 from forgebrain.pipeline import normalize_episode, validate_episode
 from forgebrain.security import mask_secret, redact, register_secret, safe_resolve, sanitize_slug
 from forgebrain.subtitles import SceneTiming, build_srt, format_srt_time
-from forgebrain.visuals import create_intro_card
+from forgebrain.visuals import create_intro_card, make_watermark
 
 
 def test_sanitize_slug():
@@ -63,3 +64,12 @@ def test_sort_fresh_avoids_recent(tmp_path: Path):
 def test_create_intro_card(tmp_path: Path):
     out = create_intro_card(tmp_path / "intro.png", 1280, 720)
     assert out.exists() and out.stat().st_size > 1000
+    wm = make_watermark(tmp_path / "wm.png", 1280, 720)
+    assert wm is not None and wm.exists()
+
+
+def test_split_long_scenes_caps_30s():
+    long_text = " ".join(["palavra"] * 150)
+    res = _split_long_scenes([{"id": "c1", "narration": long_text}], max_words=72)
+    assert len(res) == 3
+    assert all(len(s["narration"].split()) <= 72 for s in res)

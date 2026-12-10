@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -162,18 +163,40 @@ def fetch_trends_24h(
     return out
 
 
+def _split_long_scenes(scenes: list[dict[str, Any]], max_words: int = 72) -> list[dict[str, Any]]:
+    """Garante que nenhuma cena ultrapasse ~30 segundos de narração (~72 palavras a 150 ppm)."""
+    out: list[dict[str, Any]] = []
+    for sc in scenes:
+        words = (sc.get("narration") or "").split()
+        if len(words) <= max_words:
+            out.append(sc)
+            continue
+        parts = math.ceil(len(words) / max_words)
+        chunk_size = math.ceil(len(words) / parts)
+        for p in range(parts):
+            clone = dict(sc)
+            clone["id"] = sc["id"] if p == 0 else f"{sc['id']}_p{p + 1}"
+            clone["narration"] = " ".join(words[p * chunk_size : (p + 1) * chunk_size])
+            out.append(clone)
+    return out
+
+
 def generate_episode_json(
     api_key: str,
     topic: dict[str, str],
     target_minutes: float = 4.0,
     short_seconds: int = 45,
+    num_scenes: int | None = None,
     voice: str = "pt-BR-AntonioNeural",
     model: str = "gemini-3.5-flash-lite",
 ) -> dict[str, Any]:
-    """Gera um manifesto JSON completo no padrão ForgeBrain BR calibrado para o tempo escolhido."""
-    target_words = max(120, int(round(target_minutes * 150)))
-    num_scenes = max(4, min(14, int(round(target_minutes * 1.6))))
-    short_words = max(55, int(round(short_seconds * 2.7)))
+    """Gera um manifesto JSON completo no padrão ForgeBrain BR (máx. 30s por cena)."""
+    total_seconds = max(30, int(round(target_minutes * 60)))
+    # Cada cena tem no máximo ~25s (<= 30s) no modo automático
+    scenes_count = num_scenes if (num_scenes and num_scenes >= 1) else max(2, math.ceil(total_seconds / 25))
+    target_words = max(80, min(scenes_count * 70, int(round(target_minutes * 150))))
+    words_per_scene = max(25, min(68, round(target_words / scenes_count)))
+    short_words = max(45, int(round(short_seconds * 2.5)))
 
     prompt = (
         f"Você é roteirista sênior do canal brasileiro de tecnologia ForgeBrain BR "
@@ -184,18 +207,19 @@ def generate_episode_json(
         f"- Fonte: {topic.get('source', '')}\n"
         f"- Ângulo: {topic.get('suggested_angle', '')}\n\n"
         f"REQUISITOS OBRIGATÓRIOS:\n"
-        f"1. Duração alvo do vídeo 16:9: ~{target_minutes:.1f} minutos "
-        f"(total aproximado de {target_words} palavras distribuídas em {num_scenes} cenas em 'scenes').\n"
-        f"2. Duração alvo do YouTube Short 9:16: ~{short_seconds} segundos "
-        f"(total aproximado de {short_words} palavras em 3 cenas em 'short_scenes': gancho, meio, cta).\n"
-        f"3. Cada cena DEVE ter: id (snake_case), title (curto), visual_note (PT-BR), "
+        f"1. Crie EXATAMENTE {scenes_count} cenas em 'scenes' (duração alvo total: ~{target_minutes:.1f} min).\n"
+        f"2. REGRA RÍGIDA DE RITMO: cada cena em 'scenes' e 'short_scenes' NUNCA pode passar de 30 segundos "
+        f"(escreva cerca de {words_per_scene} palavras por cena, e no máximo 70 palavras por cena).\n"
+        f"3. Para o YouTube Short 9:16: crie 3 cenas em 'short_scenes' (gancho, meio, cta) totalizando "
+        f"~{short_words} palavras (~{short_seconds}s).\n"
+        f"4. Cada cena DEVE ter: id (snake_case), title (curto), visual_note (PT-BR), "
         f"broll_query (3 a 5 palavras-chave em INGLÊS para busca no Pixabay/Pexels), "
         f"accent_color (hex como #EF4444, #F59E0B, #38BDF8, #A855F7 ou #22C55E), "
         f"image_prompt (descrição visual em inglês para geração opcional por IA, sem texto na imagem), "
         f"narration (texto falado natural em português do Brasil, sem marcações de cena).\n"
-        f"4. A última cena de 'scenes' e 'short_scenes' deve convidar o público a seguir/inscrever-se "
+        f"5. A última cena de 'scenes' e 'short_scenes' deve convidar o público a seguir/inscrever-se "
         f"no canal ForgeBrain BR.\n"
-        f"5. Responda APENAS com um objeto JSON seguindo exatamente estas chaves:\n"
+        f"6. Responda APENAS com um objeto JSON seguindo exatamente estas chaves:\n"
         f"slug, title, description, tags (lista de strings), voice (\"{voice}\"), "
         f"speech_rate (\"+4%\"), short_speech_rate (\"+8%\"), background_music (\"\"), "
         f"scenes (lista), short_scenes (lista)."
@@ -209,6 +233,8 @@ def generate_episode_json(
     data.setdefault("speech_rate", "+4%")
     data.setdefault("short_speech_rate", "+8%")
     data.setdefault("background_music", "")
+    data["scenes"] = _split_long_scenes(data.get("scenes") or [], max_words=72)
+    data["short_scenes"] = _split_long_scenes(data.get("short_scenes") or [], max_words=72)
     data = normalize_episode(data)
     errors = validate_episode(data)
     if errors:
