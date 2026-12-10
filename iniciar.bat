@@ -7,5 +7,6 @@ for /f %%p in ('python -c "import socket; p=next(p for p in range(8501,8600) if 
 if "%PORT%"=="" set PORT=8505
 
 echo Iniciando ForgeBrain BR Studio em http://localhost:%PORT%
+echo Para encerrar, clique em "Encerrar" na barra lateral ou feche esta janela.
 python -m streamlit run app.py --server.port %PORT% --server.headless false
-pause
+if errorlevel 1 pause

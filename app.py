@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import time
 import uuid
 from copy import deepcopy
@@ -213,6 +214,18 @@ with st.sidebar:
     ff_ok = ffmpeg_available()
     st.markdown(f"FFmpeg: {'<span class=fb-ok>● instalado</span>' if ff_ok else '<span class=fb-err>● ausente</span>'}",
                 unsafe_allow_html=True)
+    b_rst, b_stop = st.columns(2)
+    if b_rst.button("🔄 Reiniciar", width="stretch", help="Limpa o cache e reinicia a interface."):
+        st.cache_data.clear()
+        for k in ("search_results", "ai_previews", "trends_24h", "last_result"):
+            st.session_state[k] = {} if k in ("search_results", "ai_previews") else ([] if k == "trends_24h" else None)
+        st.rerun()
+    if b_stop.button("🛑 Encerrar", width="stretch", help="Encerra o servidor Streamlit desta janela."):
+        st.warning("Servidor encerrado. Você pode fechar esta aba do navegador.")
+        import threading
+
+        threading.Timer(0.4, lambda: os._exit(0)).start()
+        st.stop()
     st.caption(f"{APP_NAME} v{__version__}")
 
 options = BuildOptions(
