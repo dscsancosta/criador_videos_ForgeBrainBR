@@ -218,10 +218,13 @@ with st.sidebar:
     st.markdown(f"FFmpeg: {'<span class=fb-ok>● instalado</span>' if ff_ok else '<span class=fb-err>● ausente</span>'}",
                 unsafe_allow_html=True)
     b_rst, b_stop = st.columns(2)
-    if b_rst.button("🔄 Reiniciar", width="stretch", help="Limpa o cache e reinicia a interface."):
+    if b_rst.button("🔄 Reiniciar", width="stretch", help="Limpa cache, resultados temporários e recarrega o episódio."):
         st.cache_data.clear()
         for k in ("search_results", "ai_previews", "trends_24h", "last_result"):
             st.session_state[k] = {} if k in ("search_results", "ai_previews") else ([] if k == "trends_24h" else None)
+        fname = st.session_state.get("episode_file")
+        if fname and (EPISODES_DIR / fname).exists():
+            st.session_state.episode = attach_uids(json.loads((EPISODES_DIR / fname).read_text(encoding="utf-8")))
         st.rerun()
     if b_stop.button("🛑 Encerrar", width="stretch", help="Encerra o servidor Streamlit desta janela."):
         st.warning("Servidor encerrado. Você pode fechar esta aba do navegador.")
@@ -241,10 +244,15 @@ keys = current_keys()
 
 # --------------------------------------------------------------------------- métricas
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Cenas 16:9", len(ep.get("scenes") or []))
-m2.metric("Cenas Short", len(ep.get("short_scenes") or []))
-words = sum(len((s.get("narration") or "").split()) for s in ep.get("scenes") or [])
-m3.metric("Duração estimada 16:9", f"{words / 2.6 / 60:.1f} min")
+n_long = len(ep.get("scenes") or [])
+n_short = len(ep.get("short_scenes") or [])
+m1.metric("Total de cenas", f"{n_long + n_short}", delta=f"{n_long} (16:9) · {n_short} (Short)", delta_color="off")
+words_long = sum(len((s.get("narration") or "").split()) for s in ep.get("scenes") or [])
+sec_long = int(round(words_long / 2.6)) + (3 if intro_channel and n_long else 0)
+m2.metric("Duração 16:9 est.", f"{sec_long // 60}m {sec_long % 60:02d}s")
+words_short = sum(len((s.get("narration") or "").split()) for s in ep.get("short_scenes") or [])
+sec_short = int(round(words_short / 2.7)) + (3 if intro_channel and n_short else 0)
+m3.metric("Duração Short est.", f"{sec_short}s")
 m4.metric("Fontes ativas", " · ".join(n for n, k in (("Pixabay", keys.pixabay), ("Pexels", keys.pexels),
                                                      ("Gemini", keys.gemini)) if k) or "Nenhuma")
 
@@ -273,6 +281,8 @@ with tab_ai:
     )
     if scene_mode == "Automático pelo tempo":
         c_num.caption(f"≈ {max(2, int(-(-target_min * 60 // 25)))} cenas (~25s cada)")
+    elif manual_scenes and manual_scenes * 30 < target_min * 60:
+        c_num.caption(f"⚠️ Máx. ~{manual_scenes * 30 / 60:.1f} min (≤30s/cena)")
     short_sec = c_short.slider("Short (seg)", 30, 60, 45, 5)
 
     if st.button("🔍 Buscar tendências das últimas 24h", type="primary", disabled=not keys.gemini,
@@ -458,7 +468,10 @@ def scene_editor(list_key: str, short: bool) -> None:
                                             max_chars=120)
                 sc["narration"] = st.text_area("Narração", value=sc.get("narration", ""), key=f"{u}_narr",
                                                height=150, max_chars=3000)
-                st.caption(f"{len(sc['narration'].split())} palavras · ~{len(sc['narration'].split()) / 2.6:.0f}s")
+                w_count = len(sc["narration"].split())
+                est_s = w_count / 2.6
+                limit_note = " · ⚠️ acima de 30s" if est_s > 30 else ""
+                st.caption(f"{w_count} palavras · ~{est_s:.0f}s{limit_note}")
             with b:
                 sc["id"] = sanitize_id(st.text_input("ID", value=sc.get("id", ""), key=f"{u}_id"), f"cena_{i + 1:02d}")
                 sc["broll_query"] = st.text_input("Busca de mídia (inglês funciona melhor)",

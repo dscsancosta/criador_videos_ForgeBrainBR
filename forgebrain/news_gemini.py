@@ -232,7 +232,7 @@ def generate_episode_json(
     data.setdefault("voice", voice)
     data.setdefault("speech_rate", "+4%")
     data.setdefault("short_speech_rate", "+8%")
-    data.setdefault("background_music", "")
+    data["background_music"] = ""  # IA não deve inventar caminho de arquivo local
     data["scenes"] = _split_long_scenes(data.get("scenes") or [], max_words=72)
     data["short_scenes"] = _split_long_scenes(data.get("short_scenes") or [], max_words=72)
     data = normalize_episode(data)
